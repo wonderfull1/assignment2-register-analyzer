@@ -117,4 +117,60 @@ Arithmetic instructions update condition bits inside `RFLAGS` (`eflags` in SASM)
 ### Flag Analysis
 - **Part A (`25 - 25`):** Every bit of `RAX` becomes `0`, setting `ZF = 1`. No borrow, negative MSB, or signed overflow occurs (`CF = 0`, `SF = 0`, `OF = 0`).
 - **Part B & C (`3 - 5` in 16-bit `AX`):** Subtracting `5` from `3` in unsigned arithmetic requires a borrow past bit 15, setting `CF = 1`. The 16-bit result is `0xFFFE` (`1111 1111 1111 1110` in binary), whose MSB (bit 15) is `1`, so `SF = 1`. As a signed 16-bit value, `-2` is well within `[-32768, 32767]`, so `OF = 0`.
-- **Part D (`127 + 1` in
+- **Part D (`127 + 1` in 8-bit `AL`):** The largest positive signed 8-bit integer is `+127` (`0x7F` = `01111111`). Adding `1` yields `0x80` (`10000000`), flipping the sign bit from `0` to `1` and wrapping to `-128` in signed two's complement, which sets `OF = 1` and `SF = 1`. In unsigned 8-bit arithmetic, `128` fits within `[0, 255]`, so `CF = 0`.
+- **Signed Overflow (`OF`) vs. Unsigned Carry (`CF`):** `CF` detects out-of-range results for **unsigned** integers (`[0, 2^n - 1]`), whereas `OF` detects crossing the sign boundary for **signed** two's complement integers (`[-2^(n-1), 2^(n-1) - 1]`).
+
+### Processor Flag Screenshots (SASM)
+
+**1. Zero Flag (`25 - 25 = 0` -> `ZF = 1`):**
+![Zero Flag](docs/screenshots/flags_zf.png)
+
+**2. Carry and Sign Flags (`3 - 5 = 0xFFFE` -> `CF = 1`, `SF = 1`):**
+![Carry and Sign Flags](docs/screenshots/flags_cf_sf.png)
+
+**3. Overflow and Sign Flags (`127 + 1 = 0x80` -> `SF = 1`, `OF = 1`):**
+![Overflow Flag](docs/screenshots/flags_of.png)
+
+---
+
+## E. Bitwise Operations
+
+Bitwise instructions operate bit-by-bit on 8-bit operands (`bit_a = 0x3C = 00111100`, `bit_b = 0x0F = 00001111`):
+
+| Operation | Operand A (Hex / Binary) | Operand B (Hex / Binary) | Result (Hex) | Result (8-bit Binary) |
+| :---: | :---: | :---: | :---: | :---: |
+| `AND` | `0x3C` (`00111100`) | `0x0F` (`00001111`) | `0x0C` | `00001100` |
+| `OR` | `0x3C` (`00111100`) | `0x0F` (`00001111`) | `0x3F` | `00111111` |
+| `XOR` | `0x3C` (`00111100`) | `0x0F` (`00001111`) | `0x33` | `00110011` |
+| `NOT` | `0x3C` (`00111100`) | — | `0xC3` | `11000011` |
+
+### Operation Details
+- **`AND` (`0x0C` / `00001100`):** Outputs `1` only where **both** operands have `1`. Only bits 2 and 3 remain set, which is why `AND` is used for bitmasking and clearing selected bits.
+- **`OR` (`0x3F` / `00111111`):** Outputs `1` where **at least one** operand has `1`. Bits 0–5 are set, making `OR` ideal for turning specific flag bits on.
+- **`XOR` (`0x33` / `00110011`):** Outputs `1` only where the corresponding bits **differ** (bits 0, 1, 4, and 5). Commonly used for toggling bits and zeroing registers (`xor rax, rax`).
+- **`NOT` (`0xC3` / `11000011`):** Unary bitwise inversion that flips every `0` to `1` and every `1` to `0`.
+- **Why `NOT` does not modify processor flags:** By x86-64 specification, `NOT` leaves `RFLAGS` unchanged (unlike `AND`, `OR`, and `XOR`, which update `ZF`, `SF`, `PF` and clear `CF`, `OF`). This lets programs invert masks without disturbing flags set by an earlier comparison or arithmetic step—confirmed in SASM where `eflags` stayed `0x246 [ PF ZF IF ]` from the preceding `xor rax, rax`.
+
+### Bitwise Operations Screenshot (SASM)
+![Bitwise Operations Results](docs/screenshots/bitwise_results.png)
+
+---
+
+## F. Instructions to Compile and Run
+
+1. Open **SASM (SimpleASM)**.
+2. Open **Settings -> Build** and confirm:
+   - **Assembler:** `NASM`
+   - **Mode:** `x64`
+3. Open `src/register_analyzer.asm`.
+4. Assemble and link using **Build -> Build this** (`Ctrl+F9`).
+5. Set breakpoints immediately after the key register, addressing, arithmetic, and bitwise instructions.
+6. Start debugging via **Debug -> Debug** (`F5`), open **Debug -> Show registers** and **Debug -> Show memory**, and press `F5` to step through each checkpoint and inspect `RAX`, `RIP`, `RSP`, `eflags`, and the `.bss` variables.
+
+---
+
+## G. Reflection
+
+Completing this assignment made low-level x86-64 execution much more concrete. Stepping through partial register writes in SASM clearly showed why 8-bit (`AL`) and 16-bit (`AX`) assignments preserve the upper bits of `RAX`, whereas a 32-bit write to `EAX` automatically zeros out the upper 32 bits. Implementing all four memory addressing modes on `numbers` also connected high-level array indexing directly to hardware address math (`Base + Index * Scale + Displacement`), where each 64-bit integer requires multiplying the index by 8 bytes.
+
+Inspecting `RFLAGS` immediately after `sub` and `add` clarified why processor flags are critical for branching and error detection: the CPU executes identical binary arithmetic regardless of signedness, and flags (`ZF`, `CF`, `SF`, `OF`) tell subsequent instructions whether a result was zero, borrowed, negative, or overflowed. Practicing `AND`, `OR`, `XOR`, and `NOT` demonstrated how bitwise operations drive practical tasks like bitmasking, permission flags, bit toggling, and fast register clearing. The main challenges were placing breakpoints right after arithmetic instructions so flags would not be overwritten before inspection, using `LEA` rather than `MOV` to load the array's base address, and selecting matching sizes (`qword` vs. `byte`) in SASM's memory window.
